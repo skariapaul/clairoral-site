@@ -538,9 +538,9 @@
 })();
 
 /* ===========================================================================
-   Fluid layer (v55). Everything here decorates markup that already reads
-   correctly without it. Under a reduced-motion preference the colour fields
-   paint a single still frame and nothing is pinned, drifting or scrubbed.
+   Sink layer (v56). Decorates markup that already reads correctly without it.
+   Under a reduced-motion preference the water stays a still picture and the
+   slides change without sliding.
    =========================================================================== */
 (function () {
   'use strict';
@@ -549,76 +549,403 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var clamp = function (v) { return Math.max(0, Math.min(1, v)); };
 
-  /* --- Colour field --------------------------------------------------------
-     One small fragment shader: three colours folded through each other. It is
-     drawn at a quarter of the size and scaled up - it has no edges to lose -
-     capped at 30 frames a second, and stopped while off screen. */
-  var FRAG = 'precision mediump float;uniform vec2 r,m;uniform float t;uniform vec3 a,b,c;' +
-    'void main(){vec2 p=gl_FragCoord.xy/r.y;vec2 q=p*1.5;' +
-    'vec2 d=p-m;float k=exp(-dot(d,d)*7.);q+=d*k*1.3;' +
-    'for(int i=1;i<5;i++){float f=float(i);' +
-    'q.x+=.55/f*sin(f*1.5*q.y+t*.32+f*1.7);q.y+=.5/f*cos(f*1.4*q.x-t*.27+f*2.3);}' +
-    'float u=.5+.5*sin(q.x*1.5+q.y*.6);float v=.5+.5*cos(q.y*1.7-q.x*.5+1.);' +
-    'vec3 o=mix(a,b,smoothstep(.35,1.,u)*.85);o=mix(o,c,smoothstep(.45,1.,v)*.8);' +
-    'gl_FragColor=vec4(o,1.);}';
-  var rgb = function (h) { return [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; }); };
-  var palette = function (s) { return s.split(',').map(rgb); };
+  /* --- Water ----------------------------------------------------------------
+     Tiles seen through moving water: two drifting cell patterns give the bright
+     caustic net, and their slope bends the tile grid. Drawn at half size, 30
+     frames a second at most, and only while it can actually be seen. */
+  var FRAG = 'precision highp float;uniform vec2 r,m;uniform float t,u,s;uniform vec3 a,b;' +
+    'vec2 h(vec2 p){p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)));return fract(sin(p)*43758.5453);}' +
+    'float w(vec2 p,float k){vec2 i=floor(p),f=p-i;float d=1.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(float(x),float(y));vec2 o=.5+.42*sin(k+6.28*h(i+g));vec2 q=g+o-f;d=min(d,dot(q,q));}return sqrt(d);}' +
+    'float n(vec2 p){vec2 q=p+.12*sin(p.yx*2.1+t*.5);return min(w(q,t*.8),w(q*1.35+4.,t*1.05)+.08);}' +
+    'void main(){vec2 p=(gl_FragCoord.xy/s-vec2(0.,r.y/s))/170.;p.y=-p.y;vec2 e=vec2(.05,0.);' +
+    'vec2 d=(gl_FragCoord.xy-m)/s;float l=length(d);p+=normalize(d+.01)*sin(l*.055-t*7.)*exp(-l*.011)*.09*u;' +
+    'float c=n(p);vec2 g=vec2(n(p+e)-c,n(p+e.yx)-c)/.05*smoothstep(.05,.3,c);' +
+    'vec2 q=(p-g*.075)*1.5;vec2 k=abs(fract(q)-.5);float o=smoothstep(.462,.485,max(k.x,k.y));' +
+    'float v=fract(sin(dot(floor(q),vec2(12.9,78.2)))*437.5)*.10;' +
+    'vec3 z=mix(a,b,.28+v+c*.32);c=max(c,.1);z=mix(z,vec3(1.),o*.34);z+=pow(c,3.2)*vec3(.62,.66,.6);gl_FragColor=vec4(z,1.);}';
+  var HUES = { aqua: [[.36, .85, .84], [.06, .60, .70]], grape: [[.50, .27, .90], [.22, .06, .52]] };
 
-  function fluid(canvas, colors) {
-    var gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
-    if (!gl) { canvas.remove(); return null; }
-    var prog = gl.createProgram();
-    [[gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'], [gl.FRAGMENT_SHADER, FRAG]].forEach(function (s) {
-      var sh = gl.createShader(s[0]); gl.shaderSource(sh, s[1]); gl.compileShader(sh); gl.attachShader(prog, sh);
+  function water(host) {
+    var c = document.createElement('canvas'); c.setAttribute('aria-hidden', 'true');
+    var gl = c.getContext('webgl', { antialias: false, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+    if (!gl) return;
+    var pr = gl.createProgram();
+    [[gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'], [gl.FRAGMENT_SHADER, FRAG]].forEach(function (x) {
+      var sh = gl.createShader(x[0]); gl.shaderSource(sh, x[1]); gl.compileShader(sh); gl.attachShader(pr, sh);
     });
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { canvas.remove(); return null; }
-    gl.useProgram(prog);
+    gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;       // the still picture stays
+    gl.useProgram(pr);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    var at = gl.getAttribLocation(prog, 'p');
-    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    var U = {}; ['r', 'm', 't', 'a', 'b', 'c'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
-
-    var now = colors.map(function (c) { return c.slice(); }), goal = colors;
-    var mouse = [.8, .5], aim = [.8, .5], on = false, last = 0, time = 8, raf = 0;
+    var at = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    var U = {}; ['r', 'm', 't', 'u', 's', 'a', 'b'].forEach(function (n) { U[n] = gl.getUniformLocation(pr, n); });
+    var hue = HUES[host.dataset.water] || HUES.aqua, S = .5, on = false, last = 0, time = 3, mx = 0, my = 0, stir = 0;
+    host.prepend(c);
     var size = function () {
-      canvas.width = Math.max(2, canvas.clientWidth / 4 | 0); canvas.height = Math.max(2, canvas.clientHeight / 4 | 0);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      c.width = Math.max(2, host.clientWidth * S | 0); c.height = Math.max(2, host.clientHeight * S | 0);
+      gl.viewport(0, 0, c.width, c.height); draw();
     };
     var draw = function () {
-      for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) now[i][j] += (goal[i][j] - now[i][j]) * (still ? 1 : .09);
-      mouse[0] += (aim[0] - mouse[0]) * .06; mouse[1] += (aim[1] - mouse[1]) * .06;
-      gl.uniform2f(U.r, canvas.width, canvas.height); gl.uniform2f(U.m, mouse[0], mouse[1]); gl.uniform1f(U.t, time);
-      gl.uniform3fv(U.a, now[0]); gl.uniform3fv(U.b, now[1]); gl.uniform3fv(U.c, now[2]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.uniform2f(U.r, c.width, c.height); gl.uniform2f(U.m, mx * S, c.height - my * S);
+      gl.uniform1f(U.t, time); gl.uniform1f(U.u, stir); gl.uniform1f(U.s, S);
+      gl.uniform3fv(U.a, hue[0]); gl.uniform3fv(U.b, hue[1]); gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
+    // Covered by the next scene counts as out of sight, though it still intersects.
+    var scene = host.closest('.scene');
+    var covered = function () { return scene && scene.getBoundingClientRect().bottom < innerHeight; };
     var loop = function (ts) {
       if (!on) return;
-      raf = requestAnimationFrame(loop);
-      if (ts - last < 32) return;
-      time += Math.min(.1, (ts - last) / 1000) * 1.1; last = ts; draw();
+      requestAnimationFrame(loop);
+      if (ts - last < 32 || covered()) return;
+      time += Math.min(.1, (ts - last) / 1000); last = ts; stir *= .975; draw();
     };
-    new ResizeObserver(function () { size(); draw(); }).observe(canvas);
-    if (!still) {
-      new IntersectionObserver(function (e) {
-        on = e[e.length - 1].isIntersecting; cancelAnimationFrame(raf);
-        if (on) raf = requestAnimationFrame(loop);
-      }).observe(canvas);
-      canvas.parentNode.addEventListener('pointermove', function (e) {
-        var b = canvas.getBoundingClientRect();
-        aim = [(e.clientX - b.left) / b.height, 1 - (e.clientY - b.top) / b.height];
-      }, { passive: true });
-    }
-    return { to: function (c) { goal = c; if (still) draw(); } };
+    new ResizeObserver(size).observe(host);
+    new IntersectionObserver(function (e) {
+      var now = e[e.length - 1].isIntersecting; if (now && !on) requestAnimationFrame(loop); on = now;
+    }).observe(host);
+    host.addEventListener('pointermove', function (e) {
+      var b = c.getBoundingClientRect(); mx = e.clientX - b.left; my = e.clientY - b.top; stir = Math.min(1, stir + .08);
+    }, { passive: true });
   }
-  $$('canvas[data-fluid]').forEach(function (c) { fluid(c, palette(c.dataset.fluid)); });
+  if (!still) $$('[data-water]').forEach(water);
 
-  /* --- Header steps aside on the way down, returns on the way up ----------- */
-  var header = $('.site-header'), lastY = scrollY;
+  /* --- The cabinet, and the routine it chooses ------------------------------- */
+  var cab = $('.cabinet'), host = $('[data-routine]');
+  if (cab && host) (function () {
+    var root = host.closest('.routine'), hint = $('[data-hint]'), picks = $$('.pick', cab), inner = $('.cabinet-in', cab), opener = $('.opener', cab);
+    var use = function (id, vb) { return '<svg viewBox="' + vb + '" aria-hidden="true"><use href="#' + id + '"/></svg>'; };
+    var img = function (s, c) { return '<img class="' + (c || '') + '" src="' + ASSET + s + '.webp" alt="" draggable="false">'; };
+    var ASSET = $('img', cab).getAttribute('src').replace(/[^\/]*$/, '');
+    var P = {
+      mint: { face: 'mint', tint: '#9adbbd', paste: '#e2fff0', pump: 'mint', steps: ['cap', 'pump', 'brush', 'done'] },
+      peach: { face: 'peach', tint: '#f2aeb1', paste: '#ffe3e6', pump: 'peach', steps: ['cap', 'pump', 'brush', 'done'] },
+      serum: { face: 'serum', tint: '#b8a0ea', paste: '#8a55e0', pump: 'serum', steps: ['cap', 'pump', 'brush', 'done'] },
+      sonic: { face: 'sonic', tint: '#9ccbe8', paste: '#e2fff0', pump: 'mint', brush: 'sonic', steps: ['power', 'pump', 'brush', 'done'] },
+      strips: { face: 'peach', tint: '#bfb4ea', paste: '#fff', steps: ['tear', 'peel', 'stick', 'done'] },
+      flosser: { face: 'mint', tint: '#e8c55a', paste: '#c9f1ff', steps: ['fill', 'aim', 'jet', 'done'] }
+    };
+    var SAY = {
+      cap: ['Pop the cap.', 'Tap it, or flick it up.'],
+      pump: ['Two pumps.', 'Press the top. Then once more.'],
+      power: ['Wake it up.', 'Press the button.'],
+      brush: ['Now brush.', 'Rub all over the teeth and make it foam.'],
+      fill: ['Fill the tank.', 'Press and hold. It takes 300&nbsp;ml.'],
+      aim: ['Nozzle in.', 'Mouth first, power second. Tap the flosser.'],
+      jet: ['Take aim.', 'Run the jet along the teeth.'],
+      tear: ['Rip it open.', 'Tap the dotted line, or swipe across.'],
+      peel: ['Peel the pair.', 'Tap each strip to lift it off the film.'],
+      stick: ['Stick &rsquo;em on.', 'Drag them to the teeth, or just tap.'],
+      done: ['Ready to&nbsp;go.', 'Look at you.']
+    };
+    // Every product signs off its own way.
+    var BYE = {
+      mint: ['Mint to&nbsp;be.', 'Go on, say hi to someone.'], peach: ['Just peachy.', 'Mwah.'],
+      serum: ['Night out ready.', 'Purple looks good on you.'], sonic: ['All the buzz.', 'Two minutes, well spent.'],
+      flosser: ['Make a splash.', 'Fresh out of the rain.'], strips: ['Say cheese.', 'One set down, six to go.']
+    };
+    // Shopify, Singapore store. v = variant id, c = price shown.
+    var CART = 'https://nzsi14-wf.myshopify.com/cart/', SHOP = {
+      mint: { n: 'SensiClair, breezy mint', d: 'The green one. 60 g pump.', o: [['51311928770715:1', 'S$10.90']] },
+      peach: { n: 'SensiClair F, icy peach', d: 'The pink one. 60 g pump.', o: [['51328874315931:1', 'S$9.30']] },
+      serum: { n: 'Whitening Tooth Serum', d: 'The purple one. 30 ml pump.', o: [['51311510225051:1', 'S$29.90', 'Just the serum'], ['51311510225051:1,51311928148123:1', 'S$45', 'Serum + strips']] },
+      strips: { n: 'Whitening Strips', d: 'Seven applications in a box.', o: [['51311928148123:1', 'S$19.90', 'Just the strips'], ['51311510225051:1,51311928148123:1', 'S$45', 'Strips + serum']] },
+      sonic: { n: 'SoniClair 40000', d: 'Five modes, two-minute timer, USB-C.', o: [['51311928836251:1', 'S$59.50']] },
+      flosser: { n: 'Cordless Water Flosser', d: 'Five modes, 300 ml tank, USB-C.', o: [['51311928934555:1', 'S$98.80']] }
+    };
+    var buy = $('.buy'), shown = {};
+    // The phone buzzes along with the two products that buzz. Android browsers do
+    // this; iPhones have no vibration for web pages, so there it is simply silent.
+    var buzz = function (p) { if (!still && navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
+    var FOAM = new Image(); FOAM.src = ASSET.replace(/official\/$/, 'art/') + 'foam.webp';
+    ['mint', 'peach', 'serum', 'sonic', 'night'].forEach(function (n) { new Image().src = ASSET + 'face-' + n + '.webp'; });
+    var cur = 'mint', at = 0, slides = [], track, pips;
 
-  /* --- Rise on arrival ----------------------------------------------------- */
-  $$('.product-card, .feature-card, .review, .related-card, .sg-store, .sg-note').forEach(function (el) {
+    /* Doors: tap, press Enter, or pull either one. */
+    inner.inert = true;
+    var open = function () {
+      if (cab.classList.contains('open')) return;
+      cab.classList.remove('drag'); cab.classList.add('open'); cab.style.setProperty('--o', 1); inner.inert = false;
+      hint.textContent = 'Pick one. We’ll do the rest together.';
+      setTimeout(function () { picks[0].focus({ preventScroll: true }); picks[0].blur(); }, 50);
+    };
+    var gx = null;
+    opener.addEventListener('pointerdown', function (e) { gx = e.clientX; opener.setPointerCapture(e.pointerId); });
+    opener.addEventListener('pointermove', function (e) {
+      if (gx === null) return;
+      var o = Math.min(1, Math.abs(e.clientX - gx) / (cab.clientWidth * .42));
+      if (o > .03) { cab.classList.add('drag'); cab.style.setProperty('--o', o); }
+      if (o > .55) { gx = null; open(); }
+    });
+    ['pointerup', 'pointercancel'].forEach(function (n) { opener.addEventListener(n, function () { if (gx !== null) { gx = null; cab.classList.remove('drag'); if (n === 'pointercancel') cab.style.setProperty('--o', 0); } }); });
+    opener.addEventListener('click', open);
+
+    picks.forEach(function (b) {
+      b.addEventListener('click', function () {
+        picks.forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+        build(b.dataset.pick);
+        scrollTo({ top: root.getBoundingClientRect().top + scrollY + Math.min(60, innerWidth * .04), behavior: still ? 'auto' : 'smooth' });
+      });
+    });
+
+    /* Slides -------------------------------------------------------------------- */
+    function build(id) {
+      shown[id] = false;
+      cur = id; at = 0; var p = P[id];
+      root.style.setProperty('--tint', p.tint); root.style.setProperty('--paste', p.paste);
+      
+      host.innerHTML = '<div class="track">' + p.steps.map(function (s) {
+        var t = s === 'done' ? BYE[id] : SAY[s], extra = '';
+        if (s === 'pump' && id === 'sonic') t = [t[0], 'It needs something minty. Press twice.'];
+        if (s === 'brush' && id === 'sonic') t = [t[0], 'Glide over the teeth and let it buzz.'];
+        if (s === 'brush' || s === 'jet') extra = '<div class="meter"><i></i></div><div class="row"><button type="button" class="textlike" data-auto>Do it for me</button></div>';
+if (s === 'done') extra = '<div class="row"><button type="button" class="button button-ink" data-buy>Buy now</button><a class="button button-light" href="#featured">See the collection</a></div><div class="row"><button type="button" class="textlike" data-again>Pick something else</button></div>';
+        return '<section class="slide slide-' + s + '" data-s="' + s + '" inert><div class="slide-text"><h2 class="shout" tabindex="-1">' + t[0] + '</h2><p>' + t[1] + '</p>' + extra + '</div><div class="act"></div></section>';
+      }).join('') + '<div class="pips" role="group" aria-label="Steps">' + p.steps.map(function (s, i) { return '<button type="button" aria-label="Step ' + (i + 1) + ': ' + SAY[s][0].replace('&nbsp;', ' ').replace('&rsquo;', '’') + '">' + (i + 1) + '</button>'; }).join('') + '</div></div>';
+      track = $('.track', host); slides = $$('.slide', track); pips = $$('.pips button', track);
+      pips.forEach(function (b, i) { b.addEventListener('click', function () { go(i); }); });
+      var again = $('[data-again]', track);
+      again.addEventListener('click', function () { $('#cabinet').scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); });
+      $('[data-buy]', track).addEventListener('click', function () { offer(cur); });
+      go(0, true);
+    }
+    function go(i, first) {
+      at = i; if (!first) buzz(0);
+      slides.forEach(function (s, k) { s.classList.toggle('now', k === i); s.classList.toggle('past', k < i); s.inert = k !== i; });
+      pips.forEach(function (b, k) { if (k === i) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+      var s = slides[i], a = $('.act', s); a.innerHTML = ''; ACT[s.dataset.s](a, s, P[cur]);
+      if (!first) $('h2', s).focus({ preventScroll: true });
+    }
+    // Moves on only if this slide is still the one showing.
+    function next(s, ms) { setTimeout(function () { if (slides[at] === s && s.isConnected) go(at + 1); }, still ? 200 : ms); }
+    function isSerum(p) { return p.pump === 'serum'; }
+    function bottle(p, h, t) {
+      var ar = p.pump === 'serum' ? '444/1425' : '321/1545', cap = p.pump === 'serum' ? 'serum-cap' : 'pump-cap';
+      return '<div class="bottle" style="--ar:' + ar + ';--bh:' + h + '%;--bt:' + t + '%">' + img(p.pump + '-head', 'pump-head') + img(p.pump + '-body', 'pump-body') + img(cap, 'capimg') + '</div>';
+    }
+
+    var ACT = {
+      cap: function (a, s, p) {
+        a.innerHTML = bottle(p, p.pump === 'serum' ? 82 : 91, p.pump === 'serum' ? 11 : 5) + '<span class="pop-word" aria-hidden="true">Pop!</span>';
+        var b = $('.bottle', a), c = document.createElement('button'), im = $('.capimg', b), y0 = null, y = 0, moved = false;
+        b.insertAdjacentHTML('beforeend', '<span class="burst" aria-hidden="true">' + [0, 1, 2, 3, 4, 5, 6].map(function (k) { return '<i style="--k:' + k + '"></i>'; }).join('') + '</span>');
+        c.type = 'button'; c.className = 'capbtn'; c.setAttribute('aria-label', 'Pop the cap off'); b.append(c);
+        var pop = function () { if (b.classList.contains('popped')) return; im.style.transform = ''; b.style.setProperty('--cy', y + 'px'); b.classList.add('popped'); c.remove(); next(s, 1250); };
+        c.addEventListener('pointerdown', function (e) { y0 = e.clientY; c.setPointerCapture(e.pointerId); im.style.transition = 'none'; });
+        c.addEventListener('pointermove', function (e) { if (y0 === null) return; y = Math.min(0, e.clientY - y0); im.style.transform = 'translateY(' + y + 'px)'; if (y < -46) pop(); });
+        c.addEventListener('click', pop);
+      },
+      pump: function (a, s, p) {
+        a.innerHTML = '<div class="side"><span class="blob">' + img('paste-' + p.pump) + '</span>' + img('brush-' + (p.brush || p.pump)) + '</div><i class="drop"></i>' + bottle(p, isSerum(p) ? 128 : 150, 9);
+        var b = $('.bottle', a), side = $('.side', a), blob = $('.blob', a), drop = $('.drop', a), n = 0, busy = false;
+        $('.capimg', b).remove();
+        var serum = p.pump === 'serum', nx = serum ? .24 : .115, ny = serum ? .075 : .066;
+        var lay = function () {
+          var W = a.clientWidth, H = a.clientHeight, bh = H * (serum ? 1.28 : 1.5), bw = bh * (serum ? 444 / 1425 : 321 / 1545);
+          var left = W * (W < 560 ? .62 : .66), x = left - bw / 2 + bw * nx - 10, y = H * .09 + bh * ny, w = matchMedia('(max-aspect-ratio: 1/1), (max-width: 760px)').matches ? W * 1.05 : Math.min(W * .64, 600);
+          b.style.left = left + 'px'; side.style.cssText = 'width:' + w + 'px;height:' + w * 200 / 966 + 'px;left:' + (x - w * .845) + 'px;top:' + (y + H * .2) + 'px';
+          drop.style.left = x + 'px'; drop.style.top = y + 'px'; drop.style.setProperty('--fall', H * .2 + w * .02 + 'px');
+        };
+        lay(); new ResizeObserver(lay).observe(a);
+        var c = document.createElement('button'); c.type = 'button'; c.className = 'pumpbtn'; c.setAttribute('aria-label', 'Press the pump'); b.append(c);
+        c.addEventListener('click', function () {
+          if (busy || n > 1) return; busy = true; n++;
+          b.classList.add('press'); drop.classList.remove('go'); void drop.offsetWidth; drop.classList.add('go');
+          setTimeout(function () { b.classList.remove('press'); }, 240);
+          setTimeout(function () { blob.classList.add(n > 1 ? 'two' : 'one'); side.classList.add('hit'); setTimeout(function () { side.classList.remove('hit'); }, 160); busy = false; }, still ? 20 : 360);
+          $('.slide-text p', s).textContent = n > 1 ? 'Perfect.' : 'One more.';
+          if (n > 1) { b.classList.add('done-press'); next(s, 1300); }
+        });
+      },
+      power: function (a, s) {
+        a.innerHTML = '<div class="device" style="--ar:370/3310;--tilt:8deg">' + img('float-sonic-hd') + '<button type="button" class="dot" style="left:49.6%;top:67.6%;--dotc:#4aa8ee" aria-label="Turn the brush on"></button></div>';
+        $('.dot', a).addEventListener('click', function () { this.remove(); $('.device', a).classList.add('on'); $('.slide-text p', s).textContent = 'Bzzzzz.'; buzz(1200); next(s, 1300); });
+      },
+      fill: function (a, s) {
+        a.innerHTML = '<div class="device" style="--ar:408/1500">' + img('float-flosser') + '<span class="water"><i></i></span><button type="button" class="tank" aria-label="Hold to fill the water tank"></button></div><span class="ml"><b>0</b><small> ml</small></span>';
+        var t = $('.tank', a), w = $('.water', a), n = $('.ml b', a), v = 0, on = false, last;
+        var tick = function (ts) { if (!on) return; v = Math.min(1, v + (last ? ts - last : 0) / 1500); last = ts; w.style.setProperty('--fill', v); n.textContent = Math.round(v * 300); if (v >= 1) { on = false; t.remove(); $('.slide-text p', s).textContent = 'Full.'; next(s, 900); } else requestAnimationFrame(tick); };
+        var start = function () { if (!on && v < 1) { on = true; last = 0; requestAnimationFrame(tick); } }, stop = function () { on = false; };
+        t.addEventListener('pointerdown', start); ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (e) { t.addEventListener(e, stop); });
+        t.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        t.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } });
+      },
+      aim: function (a, s) {
+        a.innerHTML = mirror('') + '<div class="device" style="--ar:408/1500;height:74%;left:84%;top:88%;--tilt:-14deg;z-index:3">' + img('float-flosser') + '<button type="button" class="dot" style="left:23%;top:36.6%;width:190%;height:70%;margin:-35% -95%" aria-label="Move the nozzle to the mouth"></button></div>';
+        var d = $('.device', a), b = $('.dot', a), p = $('.slide-text p', s), n = 0; b.style.setProperty('--dotc', 'transparent');
+        b.addEventListener('click', function () {
+          if (!n++) { d.style.left = '62%'; d.style.top = '86%'; p.textContent = 'Good. Now press the power button.'; b.style.cssText = 'left:23%;top:36.6%;--dotc:#fff'; b.setAttribute('aria-label', 'Turn the flosser on'); }
+          else { b.remove(); d.classList.add('on'); p.textContent = 'Here we go.'; buzz(800); next(s, 900); }
+        });
+      },
+      brush: function (a, s, p) { scrub(a, s, p, false); },
+      jet: function (a, s, p) { scrub(a, s, p, true); },
+      tear: function (a, s) {
+        a.innerHTML = '<div class="sachet"><span class="in">' + img('strip-top') + img('strip-low') + '</span><i class="main"></i><i class="end"></i><button type="button" class="tear" aria-label="Tear the sachet open"></button></div>';
+        var k = $('.sachet', a), t = $('.tear', a), x0 = null, rip = function () { if (k.classList.contains('torn')) return; k.classList.add('torn'); t.remove(); $('.slide-text p', s).textContent = 'Rrrrip.'; next(s, 1700); };
+        t.addEventListener('pointerdown', function (e) { x0 = [e.clientX, e.clientY]; t.setPointerCapture(e.pointerId); });
+        t.addEventListener('pointermove', function (e) { if (x0 && Math.hypot(e.clientX - x0[0], e.clientY - x0[1]) > 60) rip(); });
+        t.addEventListener('click', rip);
+      },
+      peel: function (a, s) {
+        a.innerHTML = '<div class="card"><button type="button" aria-label="Peel the straight strip">' + img('strip-top') + '</button><button type="button" aria-label="Peel the shaped strip">' + img('strip-low') + '</button></div>';
+        var n = 0; $$('button', a).forEach(function (b) { b.addEventListener('click', function () { if (b.classList.contains('off')) return; b.classList.add('off'); n++; $('.slide-text p', s).textContent = n > 1 ? 'Sticky fingers.' : 'And the other one.'; if (n > 1) next(s, 900); }); });
+      },
+      stick: function (a, s) {
+        a.innerHTML = mirror(worn('')) + '<button type="button" class="loose" aria-label="Stick the straight strip on the top teeth">' + img('strip-top') + '</button><button type="button" class="loose" aria-label="Stick the shaped strip on the bottom teeth">' + img('strip-low') + '</button>';
+        var w = $$('.worn img', a), n = 0, zone = $('.mirror', a);
+        $$('.loose', a).forEach(function (b, i) {
+          var g = null, moved = false, on = function () { if (b.classList.contains('stuck')) return; b.classList.add('stuck'); w[i].classList.add('on'); n++; $('.slide-text p', s).textContent = n > 1 ? 'Smooth them down. Perfect.' : 'One more to go.'; if (n > 1) next(s, 1300); };
+          b.addEventListener('pointerdown', function (e) { g = [e.clientX, e.clientY]; moved = false; b.setPointerCapture(e.pointerId); });
+          b.addEventListener('pointermove', function (e) { if (!g) return; var x = e.clientX - g[0], y = e.clientY - g[1]; if (Math.hypot(x, y) > 8) moved = true; b.style.translate = x + 'px ' + y + 'px'; });
+          b.addEventListener('pointerup', function (e) { g = null; if (!moved) return; var r = zone.getBoundingClientRect(); if (e.clientY < r.top + r.height * .74 && e.clientY > r.top && e.clientX > r.left && e.clientX < r.right) on(); else b.style.translate = ''; });
+          b.addEventListener('pointercancel', function () { g = null; b.style.translate = ''; });
+          b.addEventListener('click', function () { if (!moved) on(); moved = false; });
+        });
+      },
+      done: function (a, s) {
+        END[cur](a, s); var id = cur;
+        // The offer comes up by itself at the end of every run; the button brings it back.
+        // If the routine is scrolled out of view it waits, then opens when it is back.
+        if (shown[id]) return;
+        var ask = function () {
+          if (slides[at] !== s || !s.isConnected || shown[id]) return;
+          var r = root.getBoundingClientRect();
+          if (!buy.open && r.top < innerHeight * .5 && r.bottom > innerHeight * .4) offer(id); else setTimeout(ask, 400);
+        };
+        setTimeout(ask, { strips: 6200, mint: 4200 }[id] || 3000);
+      }
+    };
+
+    function face(n, c) { return '<img class="face ' + (c || '') + '" src="' + ASSET + 'face-' + n + '.webp" alt="" draggable="false">'; }
+    function who(c) { return face(P[cur].face, c); }
+    function mirror(x, f) { return '<div class="mirror">' + (f || who()) + x + '</div>'; }
+    function worn(c) { return '<div class="worn">' + ['top', 'low'].map(function (k) { return '<img class="' + c + '" src="' + ASSET + 'worn-' + k + '.webp" alt="" draggable="false">'; }).join('') + '</div>'; }
+    var END = {
+      // Warm breath on the glass, and a finger to write in it.
+      mint: function (a) {
+        a.innerHTML = mirror('<div class="glass"><svg class="fog" viewBox="0 0 1420 1000" aria-hidden="true"><defs><radialGradient id="breath"><stop stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="#f1f8f6" stop-opacity=".84"/><stop offset="1" stop-color="#f1f8f6" stop-opacity="0"/></radialGradient><mask id="finger"><path fill="#fff" d="M0 0h1420v1000H0z"/><g fill="none" stroke="#000" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"><path class="write" style="--w:1.9s" pathLength="1" d="M560 300c-6 150-10 280-14 420"/><path class="write" style="--w:2.5s" pathLength="1" d="M550 610c40-90 150-110 160-10 4 40 0 80-2 126"/><path class="write" style="--w:3.1s" pathLength="1" d="M860 520c-4 70-6 130-6 202"/><path class="write" style="--w:3.6s" pathLength="1" d="M866 392l2 8"/></g></mask></defs><ellipse mask="url(#finger)" cx="710" cy="520" rx="690" ry="470" fill="url(#breath)"/></svg></div>', who('settle')) +
+          [[2, 70, 21, .3, -24], [80, 4, 17, .9, 38], [84, 78, 14, 1.5, 160]].map(function (k) { return '<img class="leaf" src="' + ASSET + 'mint-leaf.webp" alt="" style="--x:' + k[0] + '%;--y:' + k[1] + '%;--z:' + k[2] + '%;--w:' + k[3] + 's;--q:' + k[4] + 'deg">'; }).join('');
+      },
+      // Leans in, leaves a mark.
+      peach: function (a) { a.innerHTML = mirror('<img class="print" src="' + ASSET + 'kiss-mark.webp" alt="">', '<div class="zoomer">' + who('lean') + '</div>'); },
+      // Somebody hits the lights.
+      serum: function (a) {
+        a.innerHTML = mirror('<div class="glass"><i class="beam" style="--c:#ff4fc4;--w:0s"></i><i class="beam" style="--c:#4fd0ff;--w:-1.6s"></i>' + [[12, 18, 9, 0], [78, 12, 13, .7], [88, 58, 8, 1.3], [6, 62, 12, 1.9], [30, 82, 7, .4]].map(function (k, i) { return '<i class="bokeh" style="--x:' + k[0] + '%;--y:' + k[1] + '%;--z:' + k[2] + '%;--w:' + k[3] + 's;--c:' + (i % 2 ? '#5fd6ff99' : '#ff7ad199') + '"></i>'; }).join('') + '</div>', who() + face('night', 'night'));
+      },
+      // A trace of the buzz, running right across the glass.
+      sonic: function (a) {
+        buzz([220, 90, 220, 90, 420, 140, 220, 90, 220, 90, 420]);
+        var d = 'M0 50'; for (var i = 1; i <= 360; i++) { var u = i % 120 / 120; d += 'L' + i * 10 + ' ' + (50 + Math.sin(u * 6.2832 * 13) * 40 * Math.pow(Math.abs(Math.sin(u * 6.2832 * 1.5)), 1.4) * (.55 + .45 * Math.sin(u * 6.2832 * 4))).toFixed(1); }
+        a.innerHTML = '<i class="wave" style="--w:0s"></i><i class="wave" style="--w:.8s"></i><i class="wave" style="--w:1.6s"></i>' + mirror('<div class="glass"><span class="scope"><svg viewBox="0 0 3600 100" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="#1c0f1e" stroke-opacity=".45" stroke-width="7" vector-effect="non-scaling-stroke" d="' + d + '"/><path fill="none" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke" d="' + d + '"/></svg></span></div>', who() + who('ghost') + who('ghost'));
+      },
+      // A sheet of water down the glass, then the drops it leaves.
+      flosser: function (a) {
+        a.innerHTML = mirror('<div class="glass"><i class="wet"></i>' + [[18, 2.6, 1.6], [34, 1.8, 3.1], [57, 2.9, 2.2], [71, 2, 4], [84, 2.4, 2.9]].map(function (k) { return '<i class="run" style="--x:' + k[0] + '%;--z:' + k[1] + '%;--w:' + k[2] + 's"></i>'; }).join('') + '<i class="sheet-w"></i></div>');
+      },
+      // Half an hour in two seconds, strips off, picture taken.
+      strips: function (a, s) {
+        a.innerHTML = mirror(worn('on') + '<i class="flash"></i>', who()) + '<span class="clock"><b>30:00</b></span><span class="snap"><div>' + who() + '</div><b>#clairoral</b></span>';
+        var c = $('.clock', a), b = $('b', c), t0 = performance.now(), p = $('.slide-text p', s), last = p.textContent; p.textContent = 'Thirty minutes. We’ll skip ahead.';
+        (function run(ts) {
+          if (!c.isConnected) return; var k = Math.min(1, Math.max(0, ts - t0 - 500) / (still ? 1 : 2200)), left = Math.round((1 - k) * 1800);
+          c.style.setProperty('--t', 1 - k); b.textContent = Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2);
+          if (k < 1) return requestAnimationFrame(run);
+          c.classList.add('gone'); $$('.worn img', a).forEach(function (x, i) { setTimeout(function () { x.classList.add('fall'); }, i * 220); });
+          setTimeout(function () { $('.flash', a).classList.add('go'); $('.snap', a).classList.add('go'); p.textContent = last; }, 1150);
+        })(t0);
+      }
+    };
+
+    /* The offer ------------------------------------------------------------------- */
+    function offer(id) {
+      var o = SHOP[id], go = $('.buy-go', buy); shown[id] = true; buzz(0);
+      buy.style.setProperty('--tint', P[id].tint);
+      $('.buy-art', buy).innerHTML = '<span class="pick-art">' + $('[data-pick=' + id + '] .pick-art', cab).innerHTML + '</span>';
+      $('#buy-name').textContent = o.n; $('.buy-what', buy).textContent = o.d;
+      $('.buy-opts', buy).innerHTML = o.o.length < 2 ? '<strong class="only">' + o.o[0][1] + '</strong>' : o.o.map(function (x, i) { return '<label><input type="radio" name="buy" value="' + x[0] + '"' + (i ? '' : ' checked') + '><span>' + x[2] + '</span><strong>' + x[1] + '</strong></label>'; }).join('');
+      go.href = CART + o.o[0][0];
+      if (!buy.open) buy.showModal();
+    }
+    buy.addEventListener('change', function (e) { $('.buy-go', buy).href = CART + e.target.value; });
+    $('.buy-x', buy).addEventListener('click', function () { buy.close(); });
+    buy.addEventListener('click', function (e) { if (e.target === buy) { var r = buy.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) buy.close(); } });
+
+    /* Brushing: wherever the brush rubs, foam stays. Ten spots along each row,
+       and every spot wants a few passes. The jet sprays water the same way. */
+    function scrub(a, s, p, jet) {
+      a.innerHTML = mirror('<div class="mouth"><div class="scrub"><canvas></canvas></div></div>');
+      var z = $('.scrub', a), c = $('canvas', z), g = c.getContext('2d'), tool = document.createElement('div'), meter = $('.meter', s), W, H, D = Math.min(2, devicePixelRatio || 1);
+      tool.className = 'tool ' + (jet ? 'jet' : 'brush') + (cur === 'sonic' || jet ? ' buzz' : '');
+      tool.innerHTML = jet ? img('float-flosser') : img('tool-' + (p.brush || p.pump)); if (jet) tool.style.height = '120%'; z.append(tool);
+      var bed = document.createElement('canvas'), top = document.createElement('canvas'), film = document.createElement('canvas'), fg = film.getContext('2d'), bg = bed.getContext('2d'), tg = top.getContext('2d'), made = 0, skin = null, foam = [], drops = [], spots = [], x = 0, y = 0, lx = null, ly, live = true, going = false, hums = jet || cur === 'sonic', hum = 0, total;
+      for (var r = 0; r < 2; r++) for (var i = 0; i < 9; i++) { var u = (i - 4) / 4; spots.push({ x: .5 + u * (r ? .09 : .13), y: r ? .735 - u * u * .025 : .68 - u * u * .02, n: 0 }); }
+      total = spots.length * 5;
+      var fit = function () { W = z.clientWidth; H = z.clientHeight; [[c, g], [bed, bg], [top, tg], [film, fg]].forEach(function (k) { k[0].width = W * D; k[0].height = H * D; k[1].setTransform(D, 0, 0, D, 0, 0); }); if (lx === null) place(W * .8, H * .86); paint(0); };
+      var place = function (nx, ny) { x = nx; y = ny; tool.style.transform = jet ? 'translate(' + (x - H * .06) + 'px,' + y + 'px) rotate(-10deg)' : 'translate(' + x + 'px,' + y + 'px) rotate(-38deg) translate(-50%,-15%)'; };
+      // Foam is one body with a surface: soft dabs build its shape, lather fills it,
+      // and each dab leaves a little light above and shade below. Dabs are drawn
+      // live while they swell, then stamped down, so a mouthful stays cheap.
+      var dab = function (g, x, y, r, c0, c1) { var h = g.createRadialGradient(x, y, r * .1, x, y, r); h.addColorStop(0, c0); h.addColorStop(g === tg || c0 !== '#fff' ? .2 : .9, c0); h.addColorStop(1, c1); g.fillStyle = h; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+      var dot = function (g, q, k) { var r = q.r * k; dab(g, q.x, q.y, r, '#fff', '#fff0'); };
+      var relief = function (g, q, k) { var r = q.r * k; if (!q.bed) return; dab(g, q.x + r * .1, q.y + r * .55, r * .8, 'rgba(96,116,140,.11)', 'rgba(96,116,140,0)'); dab(g, q.x - r * .18, q.y - r * .3, r * .62, 'rgba(255,255,255,.42)', 'rgba(255,255,255,0)'); };
+      var paint = function () {
+        if (!W || !H) { going = false; return; }
+        g.clearRect(0, 0, W, H); var now = performance.now(), more = false;
+        foam = foam.filter(function (q) { if (now - q.at < 260) return more = true; dot(bg, q, 1); relief(tg, q, 1); return false; });
+        var size = function (q) { return Math.max(.05, 1 - Math.pow(1 - Math.max(0, now - q.at) / 260, 3)); };
+        if (made && FOAM.complete && FOAM.naturalWidth) {
+          g.drawImage(bed, 0, 0, W, H); foam.forEach(function (q) { dot(g, q, size(q)); });
+          g.globalCompositeOperation = 'source-atop'; g.drawImage(top, 0, 0, W, H); foam.forEach(function (q) { relief(g, q, size(q)); });
+          // 'multiply' alone would also paint outside the foam, so the lather is cut to its shape first.
+          fg.globalCompositeOperation = 'copy'; fg.drawImage(c, 0, 0, W, H); fg.globalCompositeOperation = 'source-in';
+          skin = skin || fg.createPattern(FOAM, 'repeat'); skin.setTransform(new DOMMatrix().scale(Math.max(200, W * .42) / 512)); fg.fillStyle = skin; fg.fillRect(0, 0, W, H);
+          g.globalCompositeOperation = 'multiply'; g.drawImage(film, 0, 0, W, H); g.globalCompositeOperation = 'source-atop';
+          g.globalAlpha = .1; g.fillStyle = p.paste; g.fillRect(0, 0, W, H); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+        }
+        drops = drops.filter(function (q) { q.x += q.vx; q.y += q.vy; q.vy += .35; return q.y < H + 20 && --q.life; });
+        g.lineCap = 'round'; drops.forEach(function (q) {
+          if (q.m) return dab(g, q.x, q.y, q.m * (1.6 - q.life / 16), 'rgba(255,255,255,' + q.life / 130 + ')', 'rgba(255,255,255,0)');
+          g.strokeStyle = q.c; g.lineWidth = q.r; g.beginPath(); g.moveTo(q.x, q.y); g.lineTo(q.x - q.vx * 2.6, q.y - q.vy * 2.6); g.stroke();
+        });
+        going = more || drops.length > 0; if (going) requestAnimationFrame(paint);
+      };
+      var kick = function () { if (!going) { going = true; requestAnimationFrame(paint); } };
+      var move = function (nx, ny) {
+        if (!live) return;
+        nx = Math.max(0, Math.min(W, nx)); ny = Math.max(0, Math.min(H, ny));
+        if (lx === null) { lx = nx; ly = ny; }
+        var d = Math.hypot(nx - lx, ny - ly); place(nx, ny);
+        // Topped up while the hand keeps moving, so it stops soon after the hand does.
+        if (hums && d > 1 && performance.now() - hum > 110) { hum = performance.now(); buzz(170); }
+        if (d < W * .015) return; lx = nx; ly = ny;
+        var on = Math.abs(nx / W - .5) < .22 && Math.abs(ny / H - .71) < .1, rad = W * (jet ? .058 : .062), k;
+        if (on) for (k = 0; k < (jet ? 14 : 6); k++) {
+          if (jet) drops.push({ x: nx, y: ny, vx: (Math.random() - .5) * 13, vy: -1 - Math.random() * 8, r: .5 + Math.random() * Math.random() * W * .004, life: k ? 45 : 16, c: k % 3 ? '#ffffff8c' : '#d3efff80', m: k ? 0 : W * .035 });
+          else if (made < 900) { made++; var lay = k < 3; foam.push({ bed: lay, x: nx + (Math.random() - .5) * W * .095, y: ny + (Math.random() - .5) * W * .062, r: W * (lay ? .024 + Math.random() * .018 : .004 + Math.random() * .011), at: performance.now() }); }
+        }
+        kick();
+        spots.forEach(function (q) { if (q.n < 5 && Math.hypot(q.x * W - nx, q.y * H - ny) < rad) q.n++; });
+        var v = spots.reduce(function (t, q) { return t + q.n; }, 0) / total; meter.style.setProperty('--m', v);
+        if (v > .93) finish();
+      };
+      var finish = function () {
+        if (!live) return; live = false; if (hums) buzz(0); meter.style.setProperty('--m', 1); $('.slide-text p', s).textContent = jet ? 'Splash.' : 'That’s foam. Rinse!';
+        setTimeout(function () { z.classList.add('rinse'); }, still ? 0 : 650); next(s, 1700);
+      };
+      z.addEventListener('pointermove', function (e) { if (e.pointerType !== 'mouse' && !e.buttons && e.pressure === 0) return; var b = z.getBoundingClientRect(); move((e.clientX - b.left) * W / b.width, (e.clientY - b.top) * H / b.height); });
+      z.addEventListener('pointerdown', function (e) { var b = z.getBoundingClientRect(); lx = null; move(e.clientX - b.left, e.clientY - b.top); });
+      $('[data-auto]', s).addEventListener('click', function () {
+        this.disabled = true; var t0 = performance.now();
+        (function run(ts) { if (!live || !s.isConnected || slides[at] !== s) return; var k = (ts - t0) / 2600, row = k % 1 < .5 ? .675 : .73, u = Math.sin(k * 14); if (k > 4) return finish(); move(W * (.5 + .155 * u), H * (row - .02 * u * u + .015 * Math.cos(k * 31))); requestAnimationFrame(run); })(t0);
+      });
+      fit(); new ResizeObserver(function () { if (z.clientWidth !== W || z.clientHeight !== H) fit(); }).observe(z);
+    }
+    build('mint');
+  })();
+
+  /* --- Rise on arrival ------------------------------------------------------ */
+  $$('.product-card, .feature-card, .related-card, .sg-store, .sg-note, .shelf li').forEach(function (el) {
     if (el.getBoundingClientRect().top > innerHeight) el.setAttribute('data-rise', '');
   });
   var risers = $$('[data-rise]');
@@ -629,131 +956,17 @@
     risers.forEach(function (el) { rise.observe(el); });
   } else risers.forEach(function (el) { el.classList.add('is-in'); });
 
-  /* --- Statement, one word at a time --------------------------------------- */
-  var words = [], statement = $('[data-words]');
-  if (statement && !still) {
-    var parts = statement.textContent.split(' ');
-    statement.textContent = '';
-    parts.forEach(function (w, i) {
-      var s = document.createElement('span'); s.textContent = w;
-      if (i) statement.append(' ');
-      statement.append(s); words.push(s);
-    });
-  }
-
-  /* --- The stage ------------------------------------------------------------ */
-  var stage = $('.fx-stage'), panels = $$('.fx-panel'), current = -1, field, pin, tabs = [];
-  if (stage && !still && innerHeight > 520) {
-    pin = $('.fx-stage-pin'); stage.classList.add('is-live');
-    var schemes = panels.map(function (p) { return palette(p.dataset.colors); });
-    field = fluid($('.fluid', pin), schemes[0]);
-    var nav = $('.fx-stage-nav'); nav.hidden = false; tabs = $$('button', nav);
-    var goTo = function (i) {
-      var run = stage.offsetHeight - innerHeight;
-      scrollTo({ top: stage.getBoundingClientRect().top + scrollY + run * (i + .5) / panels.length, behavior: 'smooth' });
-    };
-    tabs.forEach(function (b, i) { b.addEventListener('click', function () { goTo(i); }); });
-    // Every panel stays readable to assistive tech, so focus must bring its own into view.
-    panels.forEach(function (p, i) { p.addEventListener('focusin', function () { if (i !== current) goTo(i); }); });
-  }
-  function showPanel(i) {
-    if (i === current) return;
-    current = i;
-    panels.forEach(function (p, n) {
-      p.classList.toggle('is-active', n === i); p.classList.toggle('is-past', n < i); p.classList.toggle('is-next', n > i);
-    });
-    tabs.forEach(function (b, n) { b.setAttribute('aria-current', String(n === i)); });
-    pin.classList.toggle('is-dark', panels[i].hasAttribute('data-dark'));
-    var c = palette(panels[i].dataset.colors);
-    if (field) field.to(c); else pin.style.background = panels[i].dataset.colors.split(',')[0];
-  }
-
-  /* --- Violet over yellow ---------------------------------------------------- */
-  var mix = $('#mix'), mixArt = $('.fx-mix-art'), mixHeld = false;
-  if (mix) {
-    var setMix = function () { mixArt.style.setProperty('--mix', mix.value / 100); };
-    mix.addEventListener('input', function () { mixHeld = true; setMix(); });
-    setMix();
-  }
-
-  /* --- Everything tied to scroll position, in one pass --------------------- */
-  var bloom = $('.fx-bloom'), site = $('.clair-site'), tones = $$('[data-tone]', site).filter(function (e) { return e !== site; });
+  /* --- Everything tied to scroll position, in one pass ---------------------- */
+  var header = $('.site-header'), lastY = scrollY, lathers = $$('.lather'), dock = $('.dock'), ask = $('.ask'), shelf = $('.shelf');
   function onScroll() {
     var y = scrollY, vh = innerHeight;
     if (header && Math.abs(y - lastY) > 6) {
-      header.classList.toggle('is-away', y > lastY && y > 260 && !$('.main-nav-open'));
-      lastY = y;
+      header.classList.toggle('is-away', y > lastY && y > 260 && !$('.main-nav-open')); lastY = y;
     }
-    if (tones.length) {
-      var tone = tones[0].dataset.tone;
-      tones.forEach(function (s) { if (s.getBoundingClientRect().top < vh * .6) tone = s.dataset.tone; });
-      site.dataset.tone = tone;
-    }
+    if (dock) dock.hidden = shelf.getBoundingClientRect().top > vh * .3 || ask.getBoundingClientRect().top < vh * .75;
     if (still) return;
-    if (bloom) bloom.style.setProperty('--p', clamp((vh * .78 - bloom.getBoundingClientRect().top) / (vh * .7)).toFixed(3));
-    if (words.length) {
-      var b = statement.getBoundingClientRect();
-      var n = clamp((vh * .82 - b.top) / (b.height + vh * .3)) * words.length;
-      words.forEach(function (w, i) { w.classList.toggle('on', i < n); });
-    }
-    if (pin) {
-      var s = stage.getBoundingClientRect();
-      var f = clamp(-s.top / (s.height - vh)) * panels.length;
-      var i = Math.min(panels.length - 1, Math.floor(f));
-      showPanel(i);
-      panels[i].style.setProperty('--drift', ((f - i) * 2 - 1).toFixed(3));
-    }
-    if (mix && !mixHeld) {
-      var m = mixArt.getBoundingClientRect();
-      mix.value = clamp((vh * .8 - m.top) / (vh * .75)) * 88; setMix();
-    }
+    lathers.forEach(function (l, i) { l.style.setProperty('--slide', ((i % 2 ? -1 : 1) * y * .12).toFixed(1)); });
   }
-  var queued = false;
-  var queue = function () { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; onScroll(); }); } };
-  addEventListener('scroll', queue, { passive: true }); addEventListener('resize', queue);
-  onScroll();
-
-  /* --- Ticker: drifts, and leans into the scroll ---------------------------- */
-  var track = $('.fx-ticker-track');
-  if (track && !still) {
-    var items = $$('li', track);
-    for (var k = 0; k < 2; k++) items.forEach(function (li) {
-      var c = li.cloneNode(true); c.setAttribute('aria-hidden', 'true'); $('a', c).tabIndex = -1; track.append(c);
-    });
-    var x = 0, push = 0, ty = scrollY, prev = 0, seen = false, hold = false;
-    new IntersectionObserver(function (e) { seen = e[e.length - 1].isIntersecting; if (seen) { prev = 0; ty = scrollY; requestAnimationFrame(tick); } }).observe(track.parentNode);
-    track.addEventListener('pointerenter', function () { hold = true; });
-    track.addEventListener('pointerleave', function () { hold = false; });
-    track.addEventListener('focusin', function () { hold = true; x = 0; });
-    track.addEventListener('focusout', function () { hold = false; });
-    var tick = function (ts) {
-      if (!seen) return;
-      var dt = prev ? Math.min(.05, (ts - prev) / 1000) : 0; prev = ts;
-      push += ((scrollY - ty) * 9 - push) * .08; ty = scrollY;
-      var w = track.scrollWidth / 3;
-      x -= (hold ? 0 : 60 + push) * dt;
-      x = ((x % w) - w) % w;
-      track.style.transform = 'translate3d(' + x + 'px,0,0)';
-      requestAnimationFrame(tick);
-    };
-  }
-
-  /* --- Category rail: native scroller, plus buttons and mouse drag ----------- */
-  var rail = $('.fx-rail');
-  if (rail) {
-    var rn = $('.fx-rail-nav'), rb = $$('button', rn); rn.hidden = false;
-    var stepBy = function (d) { rail.scrollBy({ left: d * Math.min(rail.clientWidth * .7, 720), behavior: still ? 'auto' : 'smooth' }); };
-    rb[0].addEventListener('click', function () { stepBy(-1); }); rb[1].addEventListener('click', function () { stepBy(1); });
-    var ends = function () { rb[0].disabled = rail.scrollLeft < 8; rb[1].disabled = rail.scrollLeft > rail.scrollWidth - rail.clientWidth - 8; };
-    rail.addEventListener('scroll', ends, { passive: true }); addEventListener('resize', ends); ends();
-    var from = null, start = 0;
-    rail.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse' && !e.button) { from = e.clientX; start = rail.scrollLeft; } });
-    addEventListener('pointermove', function (e) {
-      if (from === null) return;
-      if (Math.abs(e.clientX - from) > 6) rail.classList.add('is-drag');
-      if (rail.classList.contains('is-drag')) rail.scrollLeft = start - (e.clientX - from);
-    });
-    addEventListener('pointerup', function () { from = null; setTimeout(function () { rail.classList.remove('is-drag'); }); });
-    rail.addEventListener('dragstart', function (e) { e.preventDefault(); });
-  }
+  var queued = false, queue = function () { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; onScroll(); }); } };
+  addEventListener('scroll', queue, { passive: true }); addEventListener('resize', queue); onScroll();
 })();
