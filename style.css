@@ -1608,18 +1608,28 @@ h1 em, h2 em, .enquiry-modal h2 em, .sg-store h3 em { font: inherit; letter-spac
   background: radial-gradient(60% 55% at 50% 42%, #fff3ee8c, #0000 75%), radial-gradient(120% 100% at 50% 40%, #0000 55%, #4a122e8c), url("art/tile.webp") 50% 0 / 212px; }
 .bath-title { font-size: clamp(30px, 3.7vw, 58px); margin-bottom: clamp(16px, 2.4svh, 30px); }
 .cabinet { position: relative; width: var(--cw); height: var(--ch); padding: 14px; border-radius: 26px; background: #fff; box-shadow: 0 46px 60px -30px #8c1a4699, 0 0 0 1px #220a4d12; perspective: 1900px; perspective-origin: 50% 42%; }
-.cabinet-in { height: 100%; border-radius: 15px; overflow: hidden; background: linear-gradient(90deg, #1c0f1e80, #0000 9% 91%, #1c0f1e80), linear-gradient(#1c0f1e8c, #0000 13%), radial-gradient(75% 70% at 50% 0, #fff6e6, #0000), linear-gradient(#e9ddd8, #b8a6ab); box-shadow: inset 0 0 0 2px #7d6a744d; }
+.cabinet-in { height: 100%; border-radius: 15px; overflow: hidden; background: linear-gradient(#220a4d40, #0000 16%), linear-gradient(90deg, #220a4d33, #0000 7% 93%, #220a4d33), linear-gradient(#fff6d8 0, #ffe9f0 55%, #f4dcff); }
 .picks { list-style: none; margin: 0; padding: 0 3%; height: 100%; display: grid; grid-template-columns: 1fr 1fr 1fr 1.95fr 1fr 1fr; }
 .picks li { display: flex; min-width: 0; }
 .pick { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; -webkit-tap-highlight-color: transparent; }
-.pick::after { content: ""; position: absolute; z-index: 0; left: -40%; right: -40%; bottom: 0; height: 52px; background: linear-gradient(#f4fbfb 0 2px, #a9c3c6 2px 8px, #5b4a55 8px 9px, #d8cacd 9px, #b9a8ae); box-shadow: 0 -14px 18px -10px #1c0f1e59; }
-.pick-art { position: relative; z-index: 1; display: block; height: calc(var(--mm) * var(--u)); margin-bottom: 46px; transform-origin: 50% 100%; transition: transform .5s var(--ease); filter: drop-shadow(-5px 5px 5px #1c0f1e80); }
+.pick::after { content: ""; position: absolute; z-index: 0; left: -40%; right: -40%; bottom: 0; height: var(--shelf); background: linear-gradient(#d3b9dd, #ecdcf3 calc(var(--top) * .45), #fdf8ff var(--top), #fff var(--top) calc(var(--top) + 2px), #e6d6f2 calc(var(--top) + 2px), #f3e8fb calc(var(--top) + 14px)); }
+/* The shelf has a top you can see (--top), and everything stands on the middle of it. */
+.picks { --top: 26px; --shelf: 65px; }
+.pick-art { position: relative; z-index: 1; display: block; height: calc(var(--mm) * var(--u)); margin-bottom: calc(var(--shelf) - var(--top) * .62); transform-origin: 50% 100%; transition: transform .5s var(--ease); }
+/* Where it touches: a thin dark line under the base, and a soft pool falling to the right. */
+.pick .pick-art::before, .pick .pick-art::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none; transition: opacity .3s; }
+.pick .pick-art::before { left: -2%; right: -2%; bottom: -3px; height: 9px; background: radial-gradient(closest-side, #1d0a2ce6, #1d0a2ca6 60%, #1d0a2c00); }
+.pick .pick-art::after { left: 0; right: -46%; bottom: -4px; height: 15px; background: radial-gradient(closest-side, #3a175773, #3a175740 55%, #3a175700); }
+[data-pick="sonic"] .pick-art::after { right: -90%; } [data-pick="flosser"] .pick-art::after { right: -26%; }
+[data-pick="strips"] .pick-art { margin-bottom: calc(var(--shelf) - var(--top) * 1.02); }
+[data-pick="strips"] .pick-art::before { left: 1%; right: -3%; bottom: 5.4%; height: 11px; rotate: 1.4deg; background: linear-gradient(90deg, #1d0a2c00, #1d0a2cb3 6% 93%, #1d0a2c00); border-radius: 0; -webkit-mask: linear-gradient(#0000, #000 45%, #0000); mask: linear-gradient(#0000, #000 45%, #0000); }
+[data-pick="strips"] .pick-art::after { left: 21%; right: 41%; bottom: calc(3.2% - 5px); height: 10px; background: radial-gradient(closest-side, #1d0a2cb3, #1d0a2c66 60%, #1d0a2c00); }
 .pick-art img { display: block; height: 100%; width: auto; }
 .pick-art img + img { position: absolute; inset: 0; }
 .pick b { position: absolute; z-index: 1; bottom: 11px; font-size: clamp(11px, calc(var(--ch) * .0315), 15px); font-weight: 750; line-height: 1; padding: 6px .6em; border-radius: 99px; white-space: nowrap; transition: background-color .25s, color .25s; }
 .pick:hover .pick-art { transform: translateY(-9px) rotate(-3deg) scale(1.05); }
 .pick:hover b, .pick:focus-visible b, .pick[aria-pressed="true"] b { background: var(--ink); color: #fff; }
-.pick:active .pick-art { transform: scale(.96); }
+.pick:active .pick-art { transform: scale(.96); } .pick:hover .pick-art::before, .pick:hover .pick-art::after { opacity: .35; }
 .cabinet.open .pick-art { animation: wiggle .7s var(--ease) backwards calc(.25s + var(--n, 0) * .08s); }
 .picks li:nth-child(2) { --n: 1; } .picks li:nth-child(3) { --n: 2; } .picks li:nth-child(4) { --n: 3; } .picks li:nth-child(5) { --n: 4; } .picks li:nth-child(6) { --n: 5; }
 @keyframes wiggle { 0% { transform: translateY(26px) scale(.9); } 55% { transform: translateY(-10px) rotate(3deg); } 100% { transform: none; } }
@@ -1665,6 +1675,7 @@ h1 em, h2 em, .enquiry-modal h2 em, .sg-store h3 em { font: inherit; letter-spac
 .act img { -webkit-user-drag: none; }
 .pips { position: absolute; z-index: 5; left: 4.6vw; bottom: clamp(100px, 11.6vw, 196px); display: flex; align-items: center; gap: 10px; }
 .pips button { all: unset; box-sizing: border-box; cursor: pointer; min-width: 44px; height: 44px; display: grid; place-items: center; border-radius: 99px; font-weight: 800; font-size: 16px; background: #ffffff80; transition: background-color .3s, color .3s, min-width .4s var(--ease); }
+.pips .mute { margin-left: 8px; background: #0000; border: 2px solid; } .mute .hush, .mute.off .loud { display: none; } .mute.off .hush { display: inline; }
 .pips button[aria-current="step"] { background: var(--ink); color: #fff; min-width: 76px; }
 .pips button:focus-visible, .act button:focus-visible, .slide-text button:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
 .textlike { all: unset; cursor: pointer; font-size: 16px; font-weight: 700; border-bottom: 2px solid; padding: 8px 0 3px; }
@@ -1806,7 +1817,7 @@ h1 em, h2 em, .enquiry-modal h2 em, .sg-store h3 em { font: inherit; letter-spac
   .bath { --cw: min(92vw, 50svh); --ch: calc(var(--cw) * 1.36); --u: calc(var(--ch) * .00148); }
   .picks { grid-template-columns: repeat(24, 1fr); grid-template-rows: 1fr 1.18fr; }
   .picks li { grid-column: span 8; } .picks li:nth-child(4) { grid-column: 1 / span 11; } .picks li:nth-child(5) { grid-column: span 6; } .picks li:nth-child(6) { grid-column: span 7; }
-  .pick::after { height: 40px; } .pick-art { margin-bottom: 35px; } .pick b { bottom: 6px; font-size: clamp(10px, calc(var(--cw) * .0365), 13px); padding: 5px .4em; }
+  .picks { --top: 19px; --shelf: 47px; } .pick b { bottom: 6px; font-size: clamp(10px, calc(var(--cw) * .0365), 13px); padding: 5px .4em; }
   .steam i { font-size: calc(var(--cw) * .125); }
   .slide { grid-template-columns: minmax(0, 1fr); align-items: start; padding: 128px 20px 0; }
   .slide-text .shout { font-size: clamp(40px, 12.5vw, 84px); }
@@ -1936,35 +1947,40 @@ h1 em, h2 em, .enquiry-modal h2 em, .sg-store h3 em { font: inherit; letter-spac
    Measured from the Dec 2026 desk photos: flosser 260, sonic box 232, CR210 card
    230, CR124 card 253, SensiClair F carton 179, serum carton 146, brush-head
    pack 164. The rest are worked out from packs in the same format. */
-:is([src*="/waterflosser-cr503."]) { --mm: 268; }
-:is([src*="/cr180-toothbrush."], [src*="/cr150-toothbrush."], [src*="/cr120-toothbrush."], [src*="/cr110-toothbrush."], [src*="/cr124-ortho-set."], [src*="/cr124-ortho-purple."], [src*="/cr242-tongue-brush."]) { --mm: 264; }
-:is([src*="/cr210-tongue-steel."]) { --mm: 240; }
-:is([src*="/soniclair-cr409."]) { --mm: 232; }
-:is([src*="/cr220-tongue-copper."], [src*="/tongue-cleaner-loop."], [src*="/tongue-cleaner-rainbow."]) { --mm: 230; }
-:is([src*="/float-sonic-hd."]) { --mm: 226; }
-:is([src*="/float-flosser."]) { --mm: 275; }
-:is([src*="/cr325-sensiclair-f."]) { --mm: 187; }
-:is([src*="/cr320-sensiclair-enamel."]) { --mm: 186; }
-:is([src*="/brush-heads."]) { --mm: 172; }
-:is([src*="/cr228-durafloss."]) { --mm: 161; }
-:is([src*="/cr090-flossmate."]) { --mm: 156; }
-:is([src*="/cr310-whitening-serum."]) { --mm: 152; }
-:is([src*="/pocketfloss-refill."], [src*="/interfloss."]) { --mm: 150; }
-:is([src*="/whitening-duo."]) { --mm: 141; }
-:is([src*="/cr259-orthowax."]) { --mm: 130; }
-:is([src*="/cr235-pocketfloss."]) { --mm: 104; }
-:is([src*="/cr311-whitening-strips."]) { --mm: 96; }
-:is([src*="/brush-heads-pair."]) { --mm: 82; }
-.product-card .official-product-image, .related-media img, .shelf img, .feature-media img { --h: calc(var(--tall) * var(--mm, 200) / 275); object-fit: contain; object-position: 50% 100%; }
-.product-visual { --tall: 91%; }
+:is([src*="/float-flosser."]) { --mm: 275; --fit: .88; --near: 1; }
+:is([src*="/waterflosser-cr503."]) { --mm: 268; --fit: .88; --near: .99; }
+:is([src*="/cr180-toothbrush."], [src*="/cr150-toothbrush."], [src*="/cr120-toothbrush."], [src*="/cr110-toothbrush."], [src*="/cr124-ortho-set."], [src*="/cr124-ortho-purple."], [src*="/cr242-tongue-brush."]) { --mm: 264; --fit: .88; --near: .98; }
+:is([src*="/cr210-tongue-steel."]) { --mm: 240; --fit: .88; --near: .93; }
+:is([src*="/soniclair-cr409."]) { --mm: 232; --fit: .88; --near: .91; }
+:is([src*="/cr220-tongue-copper."], [src*="/tongue-cleaner-loop."], [src*="/tongue-cleaner-rainbow."]) { --mm: 230; --fit: .88; --near: .91; }
+:is([src*="/float-sonic-hd."]) { --mm: 226; --fit: .88; --near: .90; }
+:is([src*="/cr325-sensiclair-f."]) { --mm: 187; --fit: .82; --near: .81; }
+:is([src*="/cr320-sensiclair-enamel."]) { --mm: 186; --fit: .84; --near: .81; }
+:is([src*="/brush-heads."]) { --mm: 172; --fit: .87; --near: .77; }
+:is([src*="/cr228-durafloss."]) { --mm: 161; --fit: .79; --near: .74; }
+:is([src*="/cr090-flossmate."]) { --mm: 156; --fit: .70; --near: .73; }
+:is([src*="/cr310-whitening-serum."]) { --mm: 152; --fit: .77; --near: .72; }
+:is([src*="/pocketfloss-refill."]) { --mm: 150; --fit: .81; --near: .72; }
+:is([src*="/interfloss."]) { --mm: 150; --fit: .79; --near: .72; }
+:is([src*="/whitening-duo."]) { --mm: 141; --fit: .61; --near: .69; }
+:is([src*="/cr259-orthowax."]) { --mm: 130; --fit: .78; --near: .66; }
+:is([src*="/cr235-pocketfloss."]) { --mm: 104; --fit: .78; --near: .59; }
+:is([src*="/cr311-whitening-strips."]) { --mm: 96; --fit: .51; --near: .56; }
+:is([src*="/brush-heads-pair."]) { --mm: 82; --fit: .88; --near: .51; }
+/* A tile holds one product, so there it fills the tile (--fit), whatever its real
+   size. The home shelf stands them side by side: small packs are brought up, but
+   the order of heights stays true (--near). Only the bathroom cabinet is to scale. */
+.product-card .official-product-image, .related-media img, .feature-media img { --h: calc(var(--tall) * var(--fit, .8)); object-fit: contain; object-position: 50% 50%; }
+.shelf img { --h: calc(var(--tall) * var(--near, .8)); object-fit: contain; object-position: 50% 100%; }
+.product-visual { --tall: 100%; }
 @media (min-width: 601px) { .product-card .product-visual { height: 300px; } }
-.product-card .official-product-image { top: auto; bottom: 6%; height: var(--h); }
-.related-media { --tall: 214px; align-items: end; padding-bottom: 20px; }
-.related-media img { height: var(--h); max-height: none; max-width: 90%; }
-.feature-media { --tall: 270px; align-items: flex-end; min-height: 310px; }
-.feature-media img { height: var(--h); max-height: none; }
+.product-card .official-product-image { top: auto; bottom: calc(50% - var(--h) / 2); height: var(--h); }
+.related-media { --tall: 244px; align-items: center; }
+.related-media img { height: var(--h); max-height: none; max-width: 84%; }
+.feature-media { --tall: 296px; align-items: center; min-height: 310px; }
+.feature-media img { height: var(--h); max-height: none; max-width: 84%; }
 .shelf ul { --tall: clamp(230px, 27vw, 400px); }
 .shelf img { height: var(--h); margin-top: calc(var(--tall) - var(--h)); }
 @media (max-width: 760px) { .shelf ul { --tall: 218px; } }
-@media (max-width: 600px) { .related-media { --tall: 112px; padding-bottom: 9px; } }
+@media (max-width: 600px) { .related-media { --tall: 122px; } }
 /* === true-size end === */
